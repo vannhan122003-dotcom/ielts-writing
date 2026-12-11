@@ -179,6 +179,13 @@
         .crit-band-badge { font-size: 2.2rem; font-weight: 800; line-height: 1; display: block; margin: 6px 0 12px; }
         .criterion-reason { font-size: 0.75rem; color: #4b5563; line-height: 1.55; text-align: left; }
 
+        .band-adjust { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 6px 0 12px; }
+        .band-adjust .crit-band-badge { margin: 0; min-width: 62px; }
+        .band-step { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 1px solid #d1d5db; background: #fff; color: #4b5563; font-size: 1.05rem; font-weight: 700; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        .band-step:hover { background: #f3f4f6; border-color: #9ca3af; }
+        .band-step:disabled { opacity: 0.35; cursor: default; }
+        @media print { .band-step { display: none; } }
+
         /* Band colour palette */
         .band-color-red    { color: #dc2626; }
         .band-color-orange { color: #ea580c; }
@@ -323,7 +330,9 @@
             </div>
             <div class="overall-wrap">
                 <div class="overall-label">Overall</div>
+                <button type="button" class="band-step" title="Lower by 0.5" aria-label="Lower overall band" onclick="adjustBand('overall', -0.5)">−</button>
                 <div class="overall-badge" id="overallBadge">--</div>
+                <button type="button" class="band-step" title="Raise by 0.5" aria-label="Raise overall band" onclick="adjustBand('overall', 0.5)">+</button>
             </div>
         </div>
         <div class="criteria-grid" id="criteriaGrid"><!-- populated by JS --></div>
@@ -1243,7 +1252,30 @@
         return 'blue';
     }
 
-    function renderBandScore(data) {
+    // Teacher adjustment: change a score by half a band. Changing a criterion
+    // recalculates the overall; the overall can also be changed on its own.
+    var BAND_KEYS = ['task_achievement', 'coherence_cohesion', 'lexical_resource', 'grammatical_range_accuracy'];
+    window.adjustBand = function(key, delta) {
+        var d = currentBandData;
+        if (!d) return;
+        var next = function(v) {
+            if (typeof v !== 'number') return 5;
+            return Math.max(1, Math.min(9, Math.round((v + delta) * 2) / 2));
+        };
+        if (key === 'overall') {
+            d.overall = next(d.overall);
+        } else {
+            if (!d[key]) d[key] = {};
+            d[key].band = next(d[key].band);
+            var bands = BAND_KEYS.map(function(k) { return d[k] && d[k].band; });
+            if (bands.every(function(b) { return typeof b === 'number'; })) {
+                d.overall = Math.round(bands.reduce(function(a, b) { return a + b; }, 0) / 4 * 2) / 2;
+            }
+        }
+        renderBandScore(d, true);
+    };
+
+    function renderBandScore(data, adjusting) {
         var criteria = [
             { key: 'task_achievement',           abbr: 'TA',  name: 'Task Achievement' },
             { key: 'coherence_cohesion',         abbr: 'C&C', name: 'Coherence &amp; Cohesion' },
@@ -1267,7 +1299,11 @@
             gridHtml += '<div class="criterion-box bar-' + color + '">' +
                 '<span class="criterion-abbr">' + cr.abbr + '</span>' +
                 '<div class="criterion-name">' + cr.name + '</div>' +
+                '<div class="band-adjust">' +
+                '<button type="button" class="band-step" title="Lower by 0.5" aria-label="Lower ' + cr.name + '"' + (band <= 1 ? ' disabled' : '') + ' onclick="adjustBand(\'' + cr.key + '\', -0.5)">−</button>' +
                 '<span class="crit-band-badge band-color-' + color + '">' + band + '</span>' +
+                '<button type="button" class="band-step" title="Raise by 0.5" aria-label="Raise ' + cr.name + '"' + (band >= 9 ? ' disabled' : '') + ' onclick="adjustBand(\'' + cr.key + '\', 0.5)">+</button>' +
+                '</div>' +
                 '<div class="criterion-reason">' + escHtml(reason) + '</div>' +
                 '</div>';
         });
@@ -1277,7 +1313,7 @@
 
         var section = document.getElementById('bandScoreSection');
         section.style.display = 'block';
-        section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (!adjusting) section.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     // ── GRAMMAR CHECKER PROMPTS ──────────────────────────────────
